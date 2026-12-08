@@ -1,0 +1,46 @@
+{
+  "fecha_importacion": "2026-12-08",
+  "nota": "Instantanea sin modificar; excluye entornos y caches. El programa recibido deja ACS_RANGO_INICIAL=0; la calibracion nueva se configura aparte.",
+  "archivos": [
+    {
+      "origen": "arduino/motor_perfiles/motor_perfiles.ino",
+      "repositorio": "Firmware/Commit5_HOME_Corriente/motor_perfiles/motor_perfiles.ino",
+      "sha256": "9e10183ee2526b456e9fb20c6f79b7e346e0fc20b3e4dd26952244755cead351"
+    },
+    {
+      "origen": "instalar_y_abrir.bat",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/instalar_y_abrir.bat",
+      "sha256": "b475da440f5e1d5a491bc43c94706d60a4222a241c1af465733d41a0e268ca96"
+    },
+    {
+      "origen": "LEEME.md",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/LEEME.md",
+      "sha256": "d46dae98cd2687b761dd388d9cfcf77890d91d99c06f0ec8f647a907c8c6b19d"
+    },
+    {
+      "origen": "panel_motor.py",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/panel_motor.py",
+      "sha256": "32f0528a624b7ad78826c06794a3897028e2351663ef8edca21de808f1f627f3"
+    },
+    {
+      "origen": "perfiles.py",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/perfiles.py",
+      "sha256": "fb8a2fca29edce702d4cfd8e2ba9ff37f8658a639d5e1e8ea68db8898b128c0a"
+    },
+    {
+      "origen": "requirements.txt",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/requirements.txt",
+      "sha256": "0b81718d1cbe8a7696e45a9388c9205272b5e345cd79d0cf1ccfb7a9fd1925e9"
+    },
+    {
+      "origen": "tests/test_perfiles.py",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/tests/test_perfiles.py",
+      "sha256": "64dacfad37c7917fe97d420da0abf2fe6614684399b4b5e4e7ee3ccd4d544587"
+    },
+    {
+      "origen": "VERIFICACION.txt",
+      "repositorio": "Simulacion/Commit5_HOME_Corriente/VERIFICACION.txt",
+      "sha256": "235ff8b98f71fdfc0d032a0211d795337e8c2cc09cc6829a0b6279e4375c866b"
+    }
+  ]
+}

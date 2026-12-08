@@ -1,0 +1,23 @@
+Verificación 2026-11-17
+Base: Commit4_ControlMotor/arduino/motor_perfiles/motor_perfiles.ino del usuario.
+SHA256 base: b2865f0774dd363e6e92aaaad7f3452bd823d9a05f8bde002b676989a6cc387c
+SHA256 nuevo sketch: 90725966d7603d16ac85b0f51ab0ce099faf76be7c517f014e89c7a6340793db
+
+Compilación y enlazado AVR correctos para Arduino Uno / ATmega328P.
+Core AVR 1.8.8, AVR GCC 7.3, biblioteca hd44780 existente, EEPROM del core.
+Flash: 24568 bytes. SRAM estática: 1411 bytes de 2048.
+
+PASS: HOME simulado empezando fuera y dentro de la pestaña, captura del borde,
+retorno al borde dentro de 3 cuentas, sensor siempre activo/inactivo,
+timeout, encoder sin pulsos, parada D7, prioridad D10 sobre PC,
+watchdog HOME remoto, antirrebote óptico, rechazo de cero manual,
+conversión ADC positiva/negativa en 5/20/30 A, EEPROM y offset inválido,
+posición 0..360, rampa y cambio de sentido, botón de modo.
+PASS: comandos del nuevo panel (STOP antes de ACS, HOME sin cero previo,
+prioridad física). Prueba de métodos con E/S simulada; no prueba visual.
+PASS: 7 pruebas existentes de perfiles y telemetría.
+
+No se ha cargado firmware ni movido hardware real.
+Rango ACS712 todavía no identificado: I:---A hasta configurarlo.
+Corriente media estimada del motor; no validada con amperímetro.
+Código original conservado; no se publicó ningún commit en GitHub.

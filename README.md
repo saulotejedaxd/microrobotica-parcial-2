@@ -118,3 +118,13 @@ formar parte de estas cuatro carpetas.
 
 Los archivos VERIFICACION.txt se conservan como documentación recibida.
 Este repositorio no afirma que se haya probado el motor físico al importarlo.
+
+## Entrega 5: HOME con sensor y corriente (importada 2026-12-08)
+
+Se conserva la carpeta `Commit5_HOME_Corriente` tal como fue recibida, con
+[firmware](Firmware/Commit5_HOME_Corriente/motor_perfiles/motor_perfiles.ino) y
+[panel y herramientas](Simulacion/Commit5_HOME_Corriente/).
+El [manifiesto de importación](Firmware/Commit5_HOME_Corriente/IMPORTACION.json)
+registra el hash de cada archivo original. Se excluyeron `.venv` y caches.
+La ruta `arduino/` de su LEEME original corresponde ahora a la carpeta Firmware
+indicada arriba. Esta instantánea no es todavía el control de torque del tercer parcial.
