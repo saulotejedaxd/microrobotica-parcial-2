@@ -128,3 +128,16 @@ El [manifiesto de importación](Firmware/Commit5_HOME_Corriente/IMPORTACION.json
 registra el hash de cada archivo original. Se excluyeron `.venv` y caches.
 La ruta `arduino/` de su LEEME original corresponde ahora a la carpeta Firmware
 indicada arriba. Esta instantánea no es todavía el control de torque del tercer parcial.
+
+## Tercer parcial: control de torque por corriente
+
+La entrega nueva está en **[3er-parcial](3er-parcial/README.md)**: firmware
+para Uno + L298N + ACS712 de 20 A, lazo PI de corriente, calibración, cálculo
+de Kt con los datos reportados, panel de PC, Teleplot y exportación CSV/PNG.
+Es un banco dedicado; el firmware de HOME/posición anterior sigue disponible
+en la Entrega 5. El README documenta las conexiones y qué sketch cargar.
+
+Software compilado y comprobado con pruebas automatizadas. La medición de
+0.05 A con brazo de 3 cm da un Kt **preliminar**, pendiente de validación.
+Las capturas reales y el video se agregarán después de las pruebas físicas;
+no se incluyen gráficas simuladas como evidencia experimental.

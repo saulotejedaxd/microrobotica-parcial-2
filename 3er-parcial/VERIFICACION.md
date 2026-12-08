@@ -1,0 +1,56 @@
+# Verificación de software — 2026-12-08
+
+## Resultado
+
+- Compilación y enlazado correctos para **ATmega328P / Arduino Uno, 16 MHz**.
+- AVR GCC 7.3.0, núcleo Arduino AVR 1.8.8, Wire y biblioteca hd44780.
+- Programa: **22 914 bytes**; RAM estática: **953 bytes de 2 048**.
+  La cifra de RAM no incluye la pila en ejecución. No se cargó al Uno.
+- **13 pruebas Python aprobadas**: unidades físicas, cálculo de Kt, ganancia,
+  CSV, validación de tramas, fragmentación, recuperación de ruido, cancelación
+  de comandos tras paro/error y envío de configuración confirmado antes de RUN.
+- Prueba C++ del PI aprobada: seguimiento de una planta sintética, rampa de
+  salida, saturación, reinicio y entradas no finitas.
+- Prueba C++ del sketch con periféricos simulados aprobada: calibración,
+  parser, temporización, watchdog, paro físico, sobrecorriente, ADC en rieles,
+  encoder y permiso para sostener torque sin recibir pulsos.
+- Panel Tk construido con sus nueve parámetros, controles y gráfica, sin abrir
+  ningún puerto del usuario.
+- Exportación CSV → dos PNG + resumen JSON comprobada con datos sintéticos
+  de prueba, **fuera del paquete de evidencias**.
+
+## Reproducir pruebas
+
+Desde `3er-parcial`, con Python y las dependencias instaladas:
+
+```text
+python -m unittest discover -s tests -v
+```
+
+Con un compilador C++17 disponible en PATH:
+
+```text
+g++ -std=c++17 tests/test_pi.cpp -o test_pi
+g++ -std=c++17 -Itests/native tests/native/test.cpp -o test_firmware
+```
+
+Ejecutar ambos binarios (`./test_pi`, `./test_firmware`; en Windows,
+`.\test_pi.exe` y `.\test_firmware.exe`). Los encabezados de `tests/native`
+simulan Arduino, LCD y reloj; **no se usan al compilar para el Uno**.
+Después se pueden borrar esos binarios locales, sin incluirlos en el repo.
+
+Para verificar el binario AVR, abrir el sketch en Arduino IDE, instalar
+hd44780 de Bill Perry, seleccionar Uno y pulsar Verificar. La compilación
+registrada aquí usó directamente AVR GCC y las mismas bibliotecas, sin
+conectar ni mover el motor.
+
+## Lo que estas pruebas no demuestran
+
+No verifican alimentación, cableado, par disponible, corriente real, fricción
+del reductor ni estabilidad del PI en el montaje físico. El modelo sintético
+no identifica este motor. La prueba nativa tampoco reproduce el ruido ADC,
+las interrupciones, el coste de transmisión serie ni los bloqueos de I2C.
+
+La validación física sigue el procedimiento de `docs/GUIA_PRUEBAS.md`.
+El Kt inicial y las ganancias PI son provisionales; las capturas y el video
+deben registrarse después con el banco funcionando.

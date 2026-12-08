@@ -1,0 +1,20 @@
+{
+  "kt_Nm_por_A": 1.2125159999999997,
+  "puntos": 1,
+  "ajuste": "tau = Kt * I, minimos cuadrados por el origen",
+  "rmse_Nm": 6.938893903907228e-18,
+  "estado": "PRELIMINAR; requiere validacion independiente",
+  "corriente_cerca_resolucion_nominal": true,
+  "nota": "Kt efectivo del eje de salida. Una lectura de cero PWM sostenida por friccion no calibra torque electromagnetico.",
+  "datos": [
+    {
+      "masa_g": "206",
+      "radio_cm": "3",
+      "corriente_A": "0.05",
+      "angulo_grados": "90",
+      "fuente_masa": "Apple iPhone 17 Pro sin funda (masa nominal)",
+      "fuente_corriente": "Usuario confirma 0.05 A sosteniendo telefono el 2026-12-08",
+      "estado": "Preliminar; angulo horizontal supuesto y masa total sin pesar"
+    }
+  ]
+}
