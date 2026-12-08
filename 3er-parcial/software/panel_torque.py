@@ -10,55 +10,73 @@ try:
 except ImportError:
     serial=None;list_ports=None
 
+def effort_current(percent,limit):
+    if not all(math.isfinite(v) for v in (percent,limit)) or not 0<=percent<=100 or not .05<=limit<=1:
+        raise ValueError('Esfuerzo entre 0 y 100%; límite de corriente entre 0.05 y 1 A.')
+    return math.floor(percent/100*limit*1e6)/1e6
+
+def fault_message(code):
+    return {
+        1:'Sensor sin lectura válida. Revisa VCC, GND y OUT a A1; después calibra el cero.',
+        2:'No se pudo calibrar el cero. Deja el eje quieto y usa Calibrar cero en Ajustes.',
+        3:'Detenido por exceso de corriente. Revisa carga y cableado antes de reintentar.',
+        4:'Detenido: se interrumpió el control o la lectura del sensor. Revisa alimentación y conexiones.',
+        5:'Detenido: se perdió la comunicación con la PC. Revisa USB y vuelve a conectar.',
+        6:'Detenido: el encoder reportó más de 60 RPM. Revisa carga y sentido; si el eje estaba quieto, revisa el encoder.',
+        7:'Detenido: llegaron datos dañados por USB. Revisa alimentación y conexión.',
+    }.get(code,'Fallo no reconocido. Detén la prueba y revisa el registro en Ajustes.')
+
+def device_message(line):
+    if line.startswith('FAULT,'):
+        try:return fault_message(int(line.split(',')[1]))
+        except ValueError:return 'Mensaje de fallo inválido. Revisa el registro en Ajustes.'
+    code=line.split(',')[-1]
+    return {'PARAM':'El Arduino rechazó un ajuste. Revisa los rangos en Ajustes y vuelve a iniciar.',
+            'STOP_FIRST':'Detén el motor antes de cambiar ese ajuste; espera a que el eje deje de girar.',
+            'CALIBRATION':'El sensor necesita calibración. Abre Ajustes y calibra el cero con el eje quieto.',
+            'MODE':'Ese cambio no está disponible en el modo actual. Detén y vuelve a iniciar desde PC.',
+            'SET_FIRST':'Faltó enviar el esfuerzo. Pulsa INICIAR de nuevo.',
+            'TARGET':'Elige un esfuerzo mayor que cero para iniciar.'}.get(code,'No se aceptó el comando. Revisa el registro en Ajustes.')
+
 class Panel:
     def __init__(self, root):
-        self.root=root;root.title('3er parcial · Control de torque por corriente · UNO')
-        root.geometry('1150x800');root.minsize(900,650)
-        self.port=None;self.ready=False;self.last=None;self.last_rx=0;self.last_ping=0;self.connected=0
+        self.root=root;self.port=None;self.ready=False;self.last=None
+        self.last_rx=0;self.last_ping=0;self.connected=0
         self.framer=Lineas();self.commands=deque();self.waiting=None;self.sent_at=0
         self.rows=deque(maxlen=36000);self.live=deque(maxlen=250)
+        self.pc_running=False;self.applied_limit=None
         self.udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
-        self.status=tk.StringVar(value='Desconectado. Kt preliminar: confirmar calibración con carga.')
-        self.readout=tk.StringVar(value='I: — A     Torque: — N·m     PWM: —')
-        self.details=tk.StringVar(value='Sensor ACS712 20 A · 0.0488 A/cuenta nominal · cero automático al encender')
-        outer=ttk.Frame(root,padding=12);outer.pack(fill='both',expand=True)
-        ttk.Label(outer,text='Torque por corriente',font=('Segoe UI',18,'bold')).pack(anchor='w')
-        conn=ttk.Frame(outer);conn.pack(fill='x',pady=8)
-        self.port_name=tk.StringVar();self.port_box=ttk.Combobox(conn,textvariable=self.port_name,width=12,state='readonly');self.port_box.pack(side='left')
-        for text,fn in [('Buscar',self.refresh),('Conectar',self.connect),('Desconectar',self.disconnect)]:ttk.Button(conn,text=text,command=fn).pack(side='left',padx=3)
-        tk.Button(conn,text='PARAR · Esc',command=self.stop,bg='#b91c1c',fg='white',font=('Segoe UI',12,'bold')).pack(side='right')
-        ttk.Label(outer,textvariable=self.status,wraplength=1050,anchor='w').pack(fill='x')
-        body=ttk.Frame(outer);body.pack(fill='both',expand=True,pady=8)
-        left=ttk.Frame(body);left.pack(side='left',fill='y',padx=(0,15))
-        self.values={}
-        defaults=[('Torque objetivo [N·m]','torque','0.060626'),('Kt salida [N·m/A]','kt',f'{KT_PRELIMINAR:.6f}'),
-                  ('Límite corriente [0.05–1 A]','imax','0.50'),('Kp [PWM/A]','kp','70'),('Ki [PWM/(A·s)]','ki','180'),
-                  ('Rampa de corriente [A/s]','ramp','0.50'),('Ganancia ACS [A/cuenta]','gain','0.048828125'),
-                  ('Sentido [1 / −1]','dir','1')]
-        box=ttk.LabelFrame(left,text='Prueba PI de corriente',padding=8);box.pack(fill='x')
-        for i,(label,key,value) in enumerate(defaults):
-            self.values[key]=tk.StringVar(value=value);ttk.Label(box,text=label).grid(row=i,column=0,sticky='w',pady=2)
-            ttk.Entry(box,textvariable=self.values[key],width=12).grid(row=i,column=1)
-        ttk.Button(left,text='Usar torque del límite configurado',command=self.use_current_limit).pack(fill='x',pady=4)
-        ttk.Button(left,text='INICIAR prueba de torque',command=self.start).pack(fill='x',pady=4)
-        ttk.Button(left,text='Aplicar torque objetivo en vivo',command=self.apply_target).pack(fill='x')
-        ttk.Button(left,text='Calibrar cero (motor detenido)',command=lambda:self.sequence([('STOP','OK,STOP'),('ZERO','OK,ZERO_STARTED')])).pack(fill='x',pady=4)
-        ttk.Button(left,text='Borrar fallo (no arranca)',command=lambda:self.sequence([('CLEAR','OK,CLEAR')])).pack(fill='x')
-        ttk.Button(left,text='Modo potenciómetro + D7',command=lambda:self.sequence([('STOP','OK,STOP'),('MODE,LOCAL','OK,MODE')])).pack(fill='x',pady=4)
-        cal=ttk.LabelFrame(left,text='Kt experimental · carga sostenida',padding=8);cal.pack(fill='x',pady=5)
-        self.mass=tk.StringVar(value='206');self.radius=tk.StringVar(value='3');self.holding=tk.StringVar(value='0.05')
-        for i,(label,var) in enumerate([('Masa total [g]',self.mass),('Radio perpendicular [cm]',self.radius),('Corriente con carga [A]',self.holding)]):
-            ttk.Label(cal,text=label).grid(row=i,column=0,sticky='w');ttk.Entry(cal,textvariable=var,width=10).grid(row=i,column=1)
-        ttk.Button(cal,text='Calcular Kt (sin mover motor)',command=self.compute_kt).grid(row=3,column=0,columnspan=2,sticky='ew')
-        ttk.Button(left,text='Exportar CSV + gráficas PNG',command=self.export).pack(fill='x',pady=5)
-        ttk.Label(left,text='D7/D10 paran. D4 cambia PC/POT.\nSin temporizador: tú inicias y paras.\nTeleplot recibe UDP en localhost:47269.\nNo abras el mismo COM en dos programas.',wraplength=330).pack(anchor='w')
-        right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
-        ttk.Label(right,textvariable=self.readout,font=('Segoe UI',12,'bold'),wraplength=700).pack(anchor='w')
-        ttk.Label(right,textvariable=self.details,wraplength=700).pack(anchor='w',pady=5)
-        self.canvas=tk.Canvas(right,bg='white',height=400);self.canvas.pack(fill='both',expand=True)
-        self.logbox=tk.Text(right,height=7,state='disabled');self.logbox.pack(fill='x',pady=5)
+        from interfaz import construir
+        construir(self,root,KT_PRELIMINAR)
         root.bind('<Escape>',lambda e:self.stop());root.protocol('WM_DELETE_WINDOW',self.close)
-        self.refresh();root.after(20,self.tick)
+        self.refresh();self.refresh_controls();root.after(20,self.tick)
+
+    def preview(self,*args):
+        percent=round(max(0,min(100,float(self.effort.get()))))
+        self.effort.set(percent)
+        self.effort_text.set(f'{percent:.0f}%')
+        try:
+            limit=self.applied_limit if self.pc_running else float(self.values['imax'].get().replace(',','.'))
+            if not math.isfinite(limit) or not .05<=limit<=1:raise ValueError()
+            self.request_text.set(f'Corriente solicitada: {percent*limit/100:.3f} A\nLímite configurado: {limit:.2f} A')
+        except (ValueError,TypeError):self.request_text.set('Revisa el límite de corriente en Ajustes.')
+
+    def refresh_controls(self):
+        busy=bool(self.waiting or self.commands)
+        running=bool(self.last and self.last.estado==1)
+        usable=bool(self.ready and self.last and self.last.calibrado and not self.last.fallo and self.last.estado!=2)
+        self.start_button.configure(state='normal' if usable and not busy and not running else 'disabled')
+        self.apply_button.configure(state='normal' if usable and running and self.pc_running and not busy else 'disabled')
+        self.clear_button.configure(state='normal' if self.ready and self.last and self.last.fallo and not busy else 'disabled')
+        self.local_button.configure(state='normal' if usable and not busy else 'disabled')
+        self.zero_button.configure(state='normal' if self.ready and not busy and not running and self.last and self.last.estado!=2 else 'disabled')
+        self.kt_button.configure(state='disabled' if busy or running else 'normal')
+        for widget in self.config_widgets+self.direction_widgets:widget.configure(state='disabled' if busy or running else 'normal')
+
+    def local_mode(self):
+        self.pc_running=False;self.applied_limit=None
+        self.sequence([('STOP','OK,STOP'),('MODE,LOCAL','OK,MODE')])
+        self.status.set('Potenciómetro físico: D7 inicia/para. Para volver a PC, pulsa INICIAR.')
 
     def log(self,message):
         text=' '.join(str(message).split())[:180]
@@ -81,7 +99,7 @@ class Panel:
         try:self.port.write((cmd+'\n').encode('ascii'));return True
         except Exception:self.disconnect();self.status.set('Error de escritura; desconectado.');return False
     def disconnect(self):
-        self.commands.clear();self.waiting=None
+        self.commands.clear();self.waiting=None;self.pc_running=False;self.applied_limit=None
         port=self.port;self.port=None;self.ready=False
         if port:
             try:port.write(b'\nSTOP\n');port.close()
@@ -89,8 +107,9 @@ class Panel:
                 try:port.close()
                 except Exception:pass
         self.status.set('Desconectado. El watchdog detiene pruebas PC si se pierde el enlace.')
+        self.run_state.set('Desconectado · valores mostrados de la última lectura')
     def stop(self):
-        self.commands.clear();self.waiting=None;self.send('STOP');self.status.set('Paro solicitado; no se reanuda automáticamente.')
+        self.commands.clear();self.waiting=None;self.pc_running=False;self.send('STOP');self.status.set('Paro solicitado. Para volver a moverlo, pulsa INICIAR.')
     def sequence(self,commands):
         if not self.ready:self.status.set('Conecta primero el firmware del tercer parcial.');return
         if self.waiting:self.status.set('Espera confirmación o pulsa PARAR.');return
@@ -100,38 +119,44 @@ class Panel:
         cmd,expected=self.commands.popleft();self.waiting=expected;self.sent_at=time.monotonic()
         if not self.send(cmd):self.commands.clear();self.waiting=None
     def settings(self):
-        v={k:float(x.get().replace(',','.')) for k,x in self.values.items()}
-        if (not all(math.isfinite(x) for x in v.values()) or not 0<v['kt']<=10 or not .05<=v['imax']<=1
-                or not 0<=v['kp']<=255 or not 0<=v['ki']<=1000 or not .01<=v['ramp']<=2
-                or not .001<=v['gain']<=1 or v['dir'] not in (-1,1) or not 0<v['torque']<=v['kt']*v['imax']):
-            raise ValueError('Revisa Kt, corriente, PI y torque (máximo Kt × límite A).')
+        limits={'kt':(0.000001,10,'Kt'), 'imax':(.05,1,'Límite de corriente [A]'),
+                'kp':(0,255,'Kp'), 'ki':(0,1000,'Ki'), 'ramp':(.01,2,'Subida de corriente [A/s]'),
+                'gain':(.001,1,'Ganancia ACS [A/cuenta]'), 'dir':(-1,1,'Sentido')}
+        v={}
+        for key,(lo,hi,label) in limits.items():
+            try:value=float(self.values[key].get().replace(',','.'))
+            except ValueError:raise ValueError(f'{label}: escribe un número válido en Ajustes.')
+            if not math.isfinite(value) or not lo<=value<=hi or (key=='dir' and value not in (-1,1)):
+                raise ValueError(f'{label}: debe estar entre {lo:g} y {hi:g}. Revisa Ajustes.')
+            v[key]=value
+        # La referencia usa el mismo límite redondeado que recibe Arduino.
+        v['imax']=float(f"{v['imax']:.4f}")
+        v['current']=effort_current(self.effort.get(),v['imax'])
         return v
     def start(self):
+        if not self.ready or self.waiting:return
         try:v=self.settings()
-        except ValueError as e:messagebox.showerror('Parámetros',str(e));return
-        if not self.last or not self.last.calibrado or self.last.fallo:self.status.set('Espera calibración válida y borra el fallo antes de iniciar.');return
+        except ValueError as e:self.status.set(str(e));return
+        if v['current']<=0:self.status.set('Sube la barra por encima de 0% antes de iniciar.');return
+        if not self.last or not self.last.calibrado or self.last.fallo or self.last.estado!=0:
+            self.status.set('Primero detén el motor y resuelve el aviso del sensor o fallo.');return
+        self.pc_running=False;self.applied_limit=v['imax']
         self.sequence([('STOP','OK,STOP'),('MODE,PC','OK,MODE'),
             (f"CFG,{v['kt']:.6f},{v['imax']:.4f},{v['kp']:.3f},{v['ki']:.3f},{v['ramp']:.4f}",'OK,CFG'),
             (f"GAIN,{v['gain']:.9f}",'OK,GAIN'),
-            (f"DIR,{int(v['dir'])}",'OK,DIR'),(f"SET,{v['torque']:.6f}",'OK,SET'),('RUN','OK,RUN')])
-    def use_current_limit(self):
-        try:
-            k=float(self.values['kt'].get().replace(',','.'))
-            limit=float(self.values['imax'].get().replace(',','.'))
-            if not math.isfinite(k) or not math.isfinite(limit) or not 0<k<=10 or not .05<=limit<=1:
-                raise ValueError('Kt debe estar en (0, 10] y el límite entre 0.05 y 1 A.')
-        except ValueError as e:messagebox.showerror('Parámetros',str(e));return
-        # Consigna redondeada hacia abajo a la precisión enviada por el protocolo.
-        self.values['torque'].set(f'{math.floor(k*limit*1e6)/1e6:.6f}')
-        self.status.set('Objetivo al límite configurado. Pulsa INICIAR o Aplicar en vivo; el peso máximo aún requiere medición.')
+            (f"DIR,{int(v['dir'])}",'OK,DIR'),(f"AMP,{v['current']:.6f}",'OK,SET'),('RUN','OK,RUN')])
+        self.status.set('Preparando el motor… espera la confirmación de arranque.')
     def apply_target(self):
-        try:v=self.settings()
-        except ValueError as e:messagebox.showerror('Parámetros',str(e));return
-        self.sequence([(f"SET,{v['torque']:.6f}",'OK,SET')])
-        # SET no arranca y no actualiza Kt/limites del firmware durante la prueba.
+        if not self.pc_running or not self.last or self.last.estado!=1 or self.waiting:
+            self.status.set('Primero inicia una prueba desde esta pantalla.');return
+        try:current=effort_current(self.effort.get(),self.applied_limit)
+        except ValueError as e:self.status.set(str(e));return
+        self.sequence([(f"AMP,{current:.6f}",'OK,SET')])
+
     def compute_kt(self):
+        if self.waiting or (self.last and self.last.estado==1):return
         try:k=calcular_kt(float(self.mass.get()),float(self.radius.get()),float(self.holding.get()))
-        except ValueError as e:messagebox.showerror('Calibración',str(e));return
+        except ValueError as e:self.status.set(str(e));return
         self.values['kt'].set(f'{k:.6f}')
         self.status.set(f'Kt calculado: {k:.6f} N·m/A. Se aplica al iniciar; valida masa, corriente y brazo horizontal.')
     def receive(self,line,now):
@@ -141,24 +166,42 @@ class Panel:
         if line=='HELLO,TORQUE,1':
             self.disconnect();self.status.set('Firmware anterior: carga torque_corriente.ino nuevo (versión 2, sin temporizador).');return
         if line=='HELLO,TORQUE,2':
-            self.commands.clear();self.waiting=None;self.ready=True;self.last_rx=now;self.send('STOP')
-            self.status.set('UNO listo: inicio/paro manual, PWM hasta 255. Espera cero calibrado; Kt es preliminar.');return
+            self.commands.clear();self.waiting=None;self.pc_running=False;self.applied_limit=None;self.ready=True;self.last_rx=now;self.send('STOP')
+            self.status.set('Arduino conectado. Espera a que termine de preparar el sensor.');return
         if not self.ready:return
         if line.startswith('>'):return # el CSV usa la trama DATA completa
         if line.startswith('DATA,'):
             try:m=Medicion.parse(line)
             except ValueError:self.receive(None,now);return
+            previous=self.last
             self.last=m;self.last_rx=now;self.rows.append((now,m));self.live.append((now,m))
-            self.readout.set(f'I: {m.corriente_A:.3f} A   Torque: {m.torque_estimado_Nm:.4f} N·m   PWM: {m.pwm}')
-            self.details.set(f'Objetivo: {m.torque_objetivo_Nm:.4f} N·m · ADC {m.adc:.2f} · cero {m.offset_adc:.2f} · ruido {m.ruido_adc:.2f} cuentas · fallo {m.fallo} · calibrado {m.calibrado}')
-            self.udp.sendto(m.teleplot(),('127.0.0.1',47269))
-            if m.fallo:self.commands.clear();self.waiting=None
+            self.metrics['current'].set(f'{m.corriente_A:.3f} A')
+            self.metrics['torque'].set(f'{m.torque_estimado_Nm:.3f} N·m')
+            self.metrics['rpm'].set(f'{abs(m.rpm):.1f} RPM')
+            state='Preparando sensor' if m.estado==2 else 'En marcha' if m.estado==1 else 'Detenido'
+            self.run_state.set(f'{state} · PWM {m.pwm}/255 · Torque solicitado {m.torque_objetivo_Nm:.3f} N·m')
+            self.details.set(f'ADC {m.adc:.2f} · cero {m.offset_adc:.2f} · ruido {m.ruido_adc:.2f} cuentas\nCalibrado: {"sí" if m.calibrado else "no"} · fallo {m.fallo} · RPM firmadas {m.rpm:.1f}')
+            try:self.udp.sendto(m.teleplot(),('127.0.0.1',47269))
+            except OSError:pass  # Un visor UDP opcional no controla el motor.
+            if m.fallo:
+                self.commands.clear();self.waiting=None;self.pc_running=False
+                if previous is None or previous.fallo!=m.fallo:self.status.set(fault_message(m.fallo))
+            elif m.calibrado and (previous is None or not previous.calibrado):
+                self.status.set('Sensor listo. Elige el esfuerzo y pulsa INICIAR.')
+            if m.estado==0 and not self.waiting and not self.commands:self.pc_running=False
             return
         if line.startswith(('ERR,','FAULT,')):
-            self.stop();self.status.set(('Arduino: '+line)[:100]);self.log(line);return
+            self.stop()
+            self.status.set(device_message(line));self.log(line);return
         if line.startswith('OK,') and len(line)<40:
             self.log(line)
-            if line==self.waiting:self.waiting=None;self.next_command()
+            if line==self.waiting:
+                self.waiting=None
+                if line=='OK,RUN':self.pc_running=True;self.status.set('Motor activo. Ajusta la barra y pulsa Aplicar; PARAR lo detiene.')
+                elif line=='OK,CLEAR':self.status.set('Fallo borrado. Corrige su causa antes de volver a iniciar.')
+                elif line=='OK,SET':self.status.set('Esfuerzo enviado al motor.')
+                self.next_command()
+            elif line=='OK,ZERO':self.status.set('Sensor listo. Elige el esfuerzo y pulsa INICIAR.')
             return
         self.receive(None,now)
     def tick(self):
@@ -175,12 +218,13 @@ class Panel:
                 elif not self.ready and now-self.connected>8:self.disconnect();self.status.set('No se encontró firmware TORQUE. Carga torque_corriente.ino.')
                 elif now-self.last_ping>.25:self.last_ping=now;self.send('PING' if self.ready else 'HELLO?')
         if self.waiting and now-self.sent_at>2:self.stop();self.status.set('Sin confirmación de comando; prueba cancelada.')
-        self.draw(now);self.root.after(50,self.tick)
+        self.refresh_controls();self.draw(now);self.root.after(50,self.tick)
     def draw(self,now):
         c=self.canvas;c.delete('all');w=c.winfo_width();h=c.winfo_height()
         if w<120 or h<120:return
-        c.create_text(12,12,anchor='nw',text='Torque [N·m] · objetivo azul / estimado verde · últimos 20 s')
+        c.create_text(12,12,anchor='nw',text='Torque [N·m] · solicitado azul / estimado verde · últimos 20 s')
         points=[(t-now,m) for t,m in self.live if t>=now-20 and m.calibrado]
+        if not points:c.create_text(w/2,h/2,text='La gráfica aparecerá al conectar el Arduino.',fill='#64748b',font=('Segoe UI',12))
         maximum=max([.1]+[max(m.torque_objetivo_Nm,m.torque_estimado_Nm) for _,m in points])*1.1
         left,top,right,bottom=65,40,w-15,h-30
         for j in range(5):

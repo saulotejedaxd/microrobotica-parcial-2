@@ -4,7 +4,7 @@ from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'software'))
 from modelo import calcular_kt,torque_carga,calibrar_ganancia,Medicion,Lineas,guardar_csv
 from calibrar_kt import ajustar
-from panel_torque import Panel
+from panel_torque import Panel,effort_current,fault_message
 
 DATA='DATA,1000,0.05,0.049,0.06063,0.05941,0,30,1,512,513.004,0.7,0,1'
 class ModelTest(unittest.TestCase):
@@ -59,8 +59,8 @@ class PanelTest(unittest.TestCase):
     def test_damaged_data_disconnects(self):
         p=self.p;p.disconnect=Mock();p.receive('DATA,wrong',time.monotonic());p.disconnect.assert_called_once()
     def test_start_configures_before_run(self):
-        p=self.p;p.last=Medicion.parse(DATA)
-        p.settings=Mock(return_value=dict(kt=1.212516,imax=.5,kp=70,ki=180,ramp=.5,gain=.048828125,dir=1,torque=.060626))
+        p=self.p;p.last=Medicion.parse(DATA.replace(',30,1,',',0,0,'))
+        p.settings=Mock(return_value=dict(kt=1.212516,imax=.5,kp=70,ki=180,ramp=.5,gain=.048828125,dir=1,current=.05))
         p.start()
         for ack in ('OK,STOP','OK,MODE','OK,CFG','OK,GAIN','OK,DIR','OK,SET'):
             self.assertNotIn('RUN',[c.args[0] for c in p.send.call_args_list])
@@ -68,14 +68,43 @@ class PanelTest(unittest.TestCase):
         commands=[c.args[0] for c in p.send.call_args_list]
         self.assertEqual(commands[-1],'RUN')
         self.assertEqual(commands[3],'GAIN,0.048828125')
+        self.assertEqual(commands[-2],'AMP,0.050000')
+        p.receive('OK,RUN',time.monotonic());self.assertTrue(p.pc_running)
     def test_old_firmware_rejected(self):
         p=self.p;p.disconnect=Mock();p.receive('HELLO,TORQUE,1',time.monotonic())
         p.disconnect.assert_called_once();p.send.assert_not_called()
-    def test_use_limit_does_not_start_or_send(self):
-        p=self.p;p.values={k:Mock() for k in ('kt','imax','torque')}
-        p.values['kt'].get.return_value='1.212516';p.values['imax'].get.return_value='1'
-        p.use_current_limit();p.send.assert_not_called()
-        value=float(p.values['torque'].set.call_args.args[0])
-        self.assertLessEqual(value,1.212516);self.assertGreater(value,1.212514)
+    def test_effort_within_current_limit(self):
+        for limit in (.05,.1,.5,.75,1):
+            for percent in range(101):
+                self.assertGreaterEqual(effort_current(percent,limit),0)
+                self.assertLessEqual(effort_current(percent,limit),limit)
+        self.assertAlmostEqual(effort_current(10,.5),.05)
+        for percent in (-1,101,float('nan')):
+            with self.assertRaises(ValueError):effort_current(percent,.5)
+    def test_apply_uses_active_limit(self):
+        p=self.p;p.pc_running=True;p.last=Medicion.parse(DATA);p.applied_limit=.5
+        p.effort=Mock();p.effort.get.return_value=100
+        p.apply_target();p.send.assert_called_once_with('AMP,0.500000')
+    def test_apply_zero_allowed_without_restart(self):
+        p=self.p;p.pc_running=True;p.last=Medicion.parse(DATA);p.applied_limit=.5
+        p.effort=Mock();p.effort.get.return_value=0
+        p.apply_target();p.send.assert_called_once_with('AMP,0.000000')
+    def test_apply_cannot_start_stopped_motor(self):
+        p=self.p;p.pc_running=False;p.apply_target();p.send.assert_not_called()
+    def test_fault_explains_speed(self):
+        p=self.p;p.receive('FAULT,6',time.monotonic())
+        self.assertIn('60 RPM',p.status.set.call_args.args[0]);self.assertFalse(p.pc_running)
+    def test_preview_never_sends(self):
+        p=self.p;p.pc_running=False;p.effort=Mock();p.effort.get.return_value=50
+        p.effort_text=Mock();p.request_text=Mock();p.values={'imax':Mock()};p.values['imax'].get.return_value='.5'
+        p.preview();p.send.assert_not_called();self.assertIn('0.250 A',p.request_text.set.call_args.args[0])
+    def test_data_updates_speed_and_fault_in_plain_language(self):
+        from collections import deque
+        p=self.p;p.last=None;p.rows=deque();p.live=deque();p.udp=Mock()
+        p.metrics={k:Mock() for k in ('current','torque','rpm')};p.run_state=Mock();p.details=Mock()
+        p.receive(DATA.replace(',0,30,1,',',65,0,0,').replace(',0,1',',6,1'),time.monotonic())
+        self.assertIn('60 RPM',p.status.set.call_args.args[0])
+        p.metrics['rpm'].set.assert_called_once_with('65.0 RPM')
+        self.assertFalse(p.pc_running)
 
 if __name__=='__main__':unittest.main()

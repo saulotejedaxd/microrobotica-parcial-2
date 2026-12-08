@@ -10,10 +10,27 @@ No se presentan señales sintéticas como evidencia experimental.
 
 Repositorio de entrega: [microrobotica-parcial-2 / 3er-parcial](https://github.com/saulotejedaxd/microrobotica-parcial-2/tree/main/3er-parcial).
 
-**Actualización: inicio/paro manual.** Cargar el firmware nuevo y abrir el panel
-nuevo juntos (protocolo TORQUE versión 2). La prueba no termina por tiempo:
+**Actualización: panel simplificado.** Es compatible con el firmware TORQUE
+versión 2 del ZIP Manual PWM255: si ya está cargado, solo hay que abrir el
+panel nuevo. La prueba no termina por tiempo:
 INICIAR arranca; PARAR/Escape/D7/D10 detienen. En POT, D7 alterna inicio/paro.
 El PI dispone de PWM hasta 255/255, con subida gradual y límite de corriente.
+
+### Uso rápido
+
+1. Ejecutar `instalar_y_abrir.bat` dentro de esta carpeta y conectar el Arduino.
+2. Elegir **Esfuerzo de 0 a 100%** y **Sentido A / Sentido contrario**.
+3. Pulsar **INICIAR**. Para cambiar mientras funciona, mover la barra y pulsar
+   **Aplicar esfuerzo mientras gira**. La barra sola no envía comandos.
+4. Pulsar **PARAR**, siempre visible arriba, o Escape para detener.
+5. **Guardar datos y gráficas** exporta la prueba. El registro técnico,
+   calibración, Kt y ganancias están en **Ajustes y calibración**.
+
+El porcentaje es una fracción del límite de corriente: con límite 0.50 A,
+10% solicita 0.05 A, 50% solicita 0.25 A y 100% solicita 0.50 A.
+No es un porcentaje del peso máximo del motor. El torque objetivo mostrado
+se calcula como Kt·Iobjetivo. Los errores indican su causa y qué revisar;
+por ejemplo, fallo 6 muestra que el encoder reportó más de 60 RPM.
 
 ## 1. Hardware utilizado y alcance
 
@@ -177,8 +194,12 @@ Torque objetivo ≥ 0 ── ÷ Kt ── límite A ── rampa A/s ── (+)e
 Torque estimado = Kt · I filtrada
 ```
 
-El usuario manda magnitud de torque; el sentido se configura por separado
-con **Sentido 1/−1**, únicamente detenido. No se presenta un torque firmado
+El usuario selecciona esfuerzo como fracción del límite; equivale a una
+consigna de torque τ* = porcentaje/100 · Kt · Imax. El panel envía `AMP`
+con I* y el firmware calcula τ*; el comando `SET,torque_Nm` sigue disponible
+por serie para una referencia numérica directa. El sentido se configura
+con **Sentido A / Sentido contrario** (1/−1), únicamente detenido.
+No se presenta un torque firmado
 independiente de la dirección de corriente. La consigna es `I* = τ*/Kt`.
 El PI compara I* con la magnitud de corriente media y actualiza PWM:
 
@@ -209,10 +230,10 @@ El control de corriente tampoco sostiene una posición angular por sí mismo.
 
 ### Probar cargas mayores
 
-El botón **Usar torque del límite configurado** pone la consigna en Kt·Imax;
-solo cambia el campo. Después se pulsa INICIAR o Aplicar en vivo. Si se cambia
-Imax, detener e iniciar para enviar la configuración nueva. El botón no calcula
-ni certifica el peso máximo físico. El PI usa únicamente el PWM necesario y
+Poner la barra al **100%** prepara una consigna de Imax, equivalente a Kt·Imax.
+Después se pulsa INICIAR o Aplicar. Si se cambia Imax en Ajustes, detener e
+iniciar para enviar la configuración nueva. La barra no calcula ni certifica
+el peso máximo físico. El PI usa únicamente el PWM necesario y
 puede llegar a 255 cuando la corriente medida no alcanza la consigna.
 
 El tope ajustable de 1 A es un límite de software provisional, no la corriente
@@ -232,13 +253,13 @@ determina con cargas progresivas, corriente contrastada y radio conocido.
 3. Ejecutar **instalar_y_abrir.bat**; requiere Python 3 con Tcl/Tk y lanzador py.
    Instala pyserial y matplotlib en `.venv` (internet la primera vez).
 4. Conectar el puerto del Uno y esperar `calibrado 1`, `fallo 0`.
-5. Configurar Kt, torque, límite A, PI, ganancia y sentido apropiado
-   para el montaje. El valor inicial de torque es 0.060626 N·m, que con el Kt
-   preliminar pide aproximadamente 0.05 A.
+5. Elegir esfuerzo y sentido. Los ajustes iniciales son 10% de un límite
+   de 0.50 A: 0.05 A de referencia, equivalentes a unos 0.0606 N·m con el Kt
+   preliminar. Kt, límite A, PI y ganancia están en Ajustes y calibración.
 6. Sujetar firmemente el motor y usar carga/polea o brazo con apoyo de seguridad;
    no hace falta frenar el eje con los dedos. Evitar que el teléfono pueda caer.
 7. Pulsar INICIAR. El panel espera cada confirmación antes de enviar RUN.
-   **Aplicar torque en vivo** cambia solo la consigna; para aplicar otro Kt,
+   **Aplicar esfuerzo mientras gira** cambia solo la consigna; para aplicar otro Kt,
    ganancias, sentido o límites, detener e iniciar una prueba nueva.
 8. PARAR/Escape/D7/D10 cortan salida. Si aparece fallo, corregir la causa,
    borrar fallo y volver a calibrar si se invalidó el cero. No subir límites
@@ -272,7 +293,7 @@ Para operar sin panel, D4 cambia a POT; D7 inicia sin temporizador y el pot
 varía la magnitud de torque de 0 a Kt·límiteA. D7/D10 paran. Bajar primero el
 pot al mínimo. Ver [protocolo](docs/PROTOCOLO.md) para comandos manuales.
 
-Después de una prueba real, **Exportar CSV + gráficas PNG** guarda las muestras
+Después de una prueba real, **Guardar datos y gráficas** guarda las muestras
 y dos figuras en una subcarpeta con el nombre del CSV. También se puede usar:
 
 ```powershell

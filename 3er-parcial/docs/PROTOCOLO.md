@@ -3,6 +3,11 @@
 115200 baudios, ASCII, un comando por línea terminada en LF. El panel y el
 firmware de posición del segundo parcial usan otra identificación: no mezclarlos.
 
+El panel simplificado conserva este protocolo y el firmware versión 2. Envía
+`AMP,porcentaje/100*Imax` al iniciar/aplicar; el torque objetivo de la telemetría
+es Kt por esa corriente. `SET` permanece disponible para una consigna en N·m
+desde una terminal. Cambiar solo la barra no transmite comandos.
+
 | Comando | Acción |
 |---|---|
 | `HELLO?` | Responde `HELLO,TORQUE,2` |
