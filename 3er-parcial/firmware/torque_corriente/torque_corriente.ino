@@ -12,7 +12,7 @@ const uint8_t ENA=5, IN1=8, IN2=9, ACS=A1, POT=A0;
 const uint8_t ENC_A=2, ENC_B=3, MODE_BUTTON=4, STOP_START=7, EXTRA_STOP=10;
 const float COUNTS_REV=880.0f;
 const uint16_t CONTROL_MS=10, TELEMETRY_MS=100;
-const uint8_t MAX_PWM=160;
+const uint8_t MAX_PWM=255;
 const float PWM_SLEW=100.0f, MAX_RPM=60.0f, HARD_TRIP_A=1.50f;
 // Provisional: 0.206 kg * 9.81 m/s^2 * 0.03 m / 0.05 A.
 // Kt efectivo del eje de salida; no es la constante intrinseca del rotor.
@@ -24,7 +24,7 @@ bool calibrated=false, calibrating=false, running=false, localMode=false, ampMod
 bool freshTarget=false;
 int8_t direction=1;
 uint8_t faultCode=0, pwm=0;
-uint32_t lastSet=0, lastPing=0, started=0, durationMs=10000;
+uint32_t lastSet=0, lastPing=0;
 uint32_t lastControl=0, lastTelemetry=0, lastLCD=0, lastSampleUs=0, lastWindow=0;
 uint32_t adcSum=0, calSum=0, calSquare=0, calStart=0, calEncoder=0;
 uint16_t adcCount=0, calCount=0;
@@ -91,7 +91,7 @@ bool startMotor(uint32_t now) {
   if(faultCode || !calibrated || calibrating){error(F("CALIBRATION"));return false;}
   if(!localMode && (!freshTarget || now-lastSet>2000)){error(F("SET_FIRST"));return false;}
   if(!localMode && requested<=0){error(F("TARGET"));return false;}
-  regulator.reset();currentReference=0;running=true;started=lastPing=now;
+  regulator.reset();currentReference=0;running=true;lastPing=now;
   Serial.println(F("OK,RUN"));return true;
 }
 void updateControl(uint32_t now,float dt) {
@@ -108,7 +108,6 @@ void updateControl(uint32_t now,float dt) {
   if(!running){drive(0);return;}
   if(dt>0.10f || now-lastWindow>50){trip(4);return;}
   if(!localMode && now-lastPing>1000){trip(5);return;}
-  if(now-started>=durationMs){stopMotor();Serial.println(F("OK,FINISHED"));return;}
   if(fabsf(rpm)>MAX_RPM){trip(6);return;}
   // Una prueba de torque puede sostener el eje SIN pulsos: no es una averia.
   if(localMode){analogRead(POT);requested=analogRead(POT)/1023.0f*kt*currentLimit;ampMode=false;}
@@ -149,15 +148,16 @@ void command(uint32_t now) {
     direction=(int8_t)v;freshTarget=false;Serial.println(F("OK,DIR"));return;
   }
   if(!strcmp(cmd,"RUN")){
-    float seconds;if(!number(seconds)||token()||seconds<1||seconds>15){error(F("PARAM"));return;}
-    durationMs=(uint32_t)(seconds*1000);startMotor(now);return;
+    if(token()){error(F("PARAM"));return;}
+    if(running){error(F("STOP_FIRST"));return;}
+    startMotor(now);return;
   }
   if(!strcmp(cmd,"MODE")){
     char *v=token();if(!v||token()||(strcmp(v,"PC")&&strcmp(v,"LOCAL"))){error(F("PARAM"));return;}
     stopMotor();localMode=!strcmp(v,"LOCAL");Serial.println(F("OK,MODE"));return;
   }
   if(token()){error(F("PARAM"));return;}
-  if(!strcmp(cmd,"HELLO?")){Serial.println(F("HELLO,TORQUE,1"));return;}
+  if(!strcmp(cmd,"HELLO?")){Serial.println(F("HELLO,TORQUE,2"));return;}
   if(!strcmp(cmd,"PING")){lastPing=now;return;}
   if(!strcmp(cmd,"STOP")){stopMotor();Serial.println(F("OK,STOP"));return;}
   if(!strcmp(cmd,"ZERO")){
@@ -221,14 +221,14 @@ void setup(){
 #endif
   lcdOK=lcd.begin(16,2)==0;if(lcdOK)lcd.backlight();
   lastControl=lastWindow=millis();oldEncoder=counts();
-  Serial.println(F("HELLO,TORQUE,1"));beginZero(millis());
+  Serial.println(F("HELLO,TORQUE,2"));beginZero(millis());
 }
 void loop(){
   uint32_t now=millis();sampleCurrent(now);readSerial(now);
   // Botones se atienden DESPUES de serial: el paro fisico tiene prioridad.
   if(modeButton.pressed(now)){stopMotor();localMode=!localMode;}
   if(runButton.pressed(now)){
-    if(running)stopMotor();else if(localMode){durationMs=10000;startMotor(now);}
+    if(running)stopMotor();else if(localMode){startMotor(now);}
     else stopMotor();
   }
   if(stopButton.pressed(now))stopMotor();

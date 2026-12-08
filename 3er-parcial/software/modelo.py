@@ -49,7 +49,7 @@ class Medicion:
         if not all(math.isfinite(x) for x in v): raise ValueError('Dato no finito.')
         for i in (0,6,7,11,12):
             if v[i]!=int(v[i]): raise ValueError('Campo entero inválido.')
-        if not (0<=v[0]<=4294967295 and 0<=v[6]<=160 and v[7] in (0,1,2)
+        if not (0<=v[0]<=4294967295 and 0<=v[6]<=255 and v[7] in (0,1,2)
                 and v[11] in range(8) and v[12] in (0,1) and 0<=v[8]<=1023
                 and 0<=v[9]<=1023 and v[10]>=0): raise ValueError('Trama fuera de rango.')
         if any(v[i]<0 for i in (1,2,3,4)): raise ValueError('Magnitud negativa.')

@@ -4,17 +4,22 @@
 
 - Compilación y enlazado correctos para **ATmega328P / Arduino Uno, 16 MHz**.
 - AVR GCC 7.3.0, núcleo Arduino AVR 1.8.8, Wire y biblioteca hd44780.
-- Programa: **22 914 bytes**; RAM estática: **953 bytes de 2 048**.
+- Programa: **22 668 bytes**; RAM estática: **945 bytes de 2 048**.
   La cifra de RAM no incluye la pila en ejecución. No se cargó al Uno.
-- **13 pruebas Python aprobadas**: unidades físicas, cálculo de Kt, ganancia,
+- **15 pruebas Python aprobadas**: unidades físicas, cálculo de Kt, ganancia,
   CSV, validación de tramas, fragmentación, recuperación de ruido, cancelación
-  de comandos tras paro/error y envío de configuración confirmado antes de RUN.
+  de comandos tras paro/error, envío de configuración confirmado antes de RUN,
+  PWM 255 válido, rechazo del firmware anterior y botón de torque al límite
+  que cambia el campo sin enviar comandos ni arrancar.
 - Prueba C++ del PI aprobada: seguimiento de una planta sintética, rampa de
   salida, saturación, reinicio y entradas no finitas.
 - Prueba C++ del sketch con periféricos simulados aprobada: calibración,
-  parser, temporización, watchdog, paro físico, sobrecorriente, ADC en rieles,
+  parser, inicio/paro manual, watchdog, paro físico, sobrecorriente, ADC en rieles,
   encoder y permiso para sostener torque sin recibir pulsos.
-- Panel Tk construido con sus nueve parámetros, controles y gráfica, sin abrir
+- Se simuló ejecución de 40 s tanto en PC (con PING) como en POT (sin PING),
+  superando el antiguo límite de 15 s sin parar. Se verificó que el PWM puede
+  superar 160 y que STOP/D10 lo llevan a cero. No es una prueba física de carga.
+- Panel Tk construido con sus ocho parámetros, controles y gráfica, sin abrir
   ningún puerto del usuario.
 - Exportación CSV → dos PNG + resumen JSON comprobada con datos sintéticos
   de prueba, **fuera del paquete de evidencias**.

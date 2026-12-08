@@ -32,13 +32,14 @@ class Panel:
         left=ttk.Frame(body);left.pack(side='left',fill='y',padx=(0,15))
         self.values={}
         defaults=[('Torque objetivo [N·m]','torque','0.060626'),('Kt salida [N·m/A]','kt',f'{KT_PRELIMINAR:.6f}'),
-                  ('Límite de corriente [A]','imax','0.50'),('Kp [PWM/A]','kp','70'),('Ki [PWM/(A·s)]','ki','180'),
+                  ('Límite corriente [0.05–1 A]','imax','0.50'),('Kp [PWM/A]','kp','70'),('Ki [PWM/(A·s)]','ki','180'),
                   ('Rampa de corriente [A/s]','ramp','0.50'),('Ganancia ACS [A/cuenta]','gain','0.048828125'),
-                  ('Duración [s, 1–15]','duration','10'),('Sentido [1 / −1]','dir','1')]
+                  ('Sentido [1 / −1]','dir','1')]
         box=ttk.LabelFrame(left,text='Prueba PI de corriente',padding=8);box.pack(fill='x')
         for i,(label,key,value) in enumerate(defaults):
             self.values[key]=tk.StringVar(value=value);ttk.Label(box,text=label).grid(row=i,column=0,sticky='w',pady=2)
             ttk.Entry(box,textvariable=self.values[key],width=12).grid(row=i,column=1)
+        ttk.Button(left,text='Usar torque del límite configurado',command=self.use_current_limit).pack(fill='x',pady=4)
         ttk.Button(left,text='INICIAR prueba de torque',command=self.start).pack(fill='x',pady=4)
         ttk.Button(left,text='Aplicar torque objetivo en vivo',command=self.apply_target).pack(fill='x')
         ttk.Button(left,text='Calibrar cero (motor detenido)',command=lambda:self.sequence([('STOP','OK,STOP'),('ZERO','OK,ZERO_STARTED')])).pack(fill='x',pady=4)
@@ -50,7 +51,7 @@ class Panel:
             ttk.Label(cal,text=label).grid(row=i,column=0,sticky='w');ttk.Entry(cal,textvariable=var,width=10).grid(row=i,column=1)
         ttk.Button(cal,text='Calcular Kt (sin mover motor)',command=self.compute_kt).grid(row=3,column=0,columnspan=2,sticky='ew')
         ttk.Button(left,text='Exportar CSV + gráficas PNG',command=self.export).pack(fill='x',pady=5)
-        ttk.Label(left,text='D7/D10 paran. D4 cambia PC/POT.\nUna prueba dura máximo 15 s.\nTeleplot recibe UDP en localhost:47269.\nNo abras el mismo COM en dos programas.',wraplength=330).pack(anchor='w')
+        ttk.Label(left,text='D7/D10 paran. D4 cambia PC/POT.\nSin temporizador: tú inicias y paras.\nTeleplot recibe UDP en localhost:47269.\nNo abras el mismo COM en dos programas.',wraplength=330).pack(anchor='w')
         right=ttk.Frame(body);right.pack(side='left',fill='both',expand=True)
         ttk.Label(right,textvariable=self.readout,font=('Segoe UI',12,'bold'),wraplength=700).pack(anchor='w')
         ttk.Label(right,textvariable=self.details,wraplength=700).pack(anchor='w',pady=5)
@@ -102,8 +103,8 @@ class Panel:
         v={k:float(x.get().replace(',','.')) for k,x in self.values.items()}
         if (not all(math.isfinite(x) for x in v.values()) or not 0<v['kt']<=10 or not .05<=v['imax']<=1
                 or not 0<=v['kp']<=255 or not 0<=v['ki']<=1000 or not .01<=v['ramp']<=2
-                or not .001<=v['gain']<=1 or not 1<=v['duration']<=15 or v['dir'] not in (-1,1) or not 0<v['torque']<=v['kt']*v['imax']):
-            raise ValueError('Revisa Kt, corriente, PI, duración y torque (máximo Kt × límite A).')
+                or not .001<=v['gain']<=1 or v['dir'] not in (-1,1) or not 0<v['torque']<=v['kt']*v['imax']):
+            raise ValueError('Revisa Kt, corriente, PI y torque (máximo Kt × límite A).')
         return v
     def start(self):
         try:v=self.settings()
@@ -112,7 +113,17 @@ class Panel:
         self.sequence([('STOP','OK,STOP'),('MODE,PC','OK,MODE'),
             (f"CFG,{v['kt']:.6f},{v['imax']:.4f},{v['kp']:.3f},{v['ki']:.3f},{v['ramp']:.4f}",'OK,CFG'),
             (f"GAIN,{v['gain']:.9f}",'OK,GAIN'),
-            (f"DIR,{int(v['dir'])}",'OK,DIR'),(f"SET,{v['torque']:.6f}",'OK,SET'),(f"RUN,{v['duration']:.2f}",'OK,RUN')])
+            (f"DIR,{int(v['dir'])}",'OK,DIR'),(f"SET,{v['torque']:.6f}",'OK,SET'),('RUN','OK,RUN')])
+    def use_current_limit(self):
+        try:
+            k=float(self.values['kt'].get().replace(',','.'))
+            limit=float(self.values['imax'].get().replace(',','.'))
+            if not math.isfinite(k) or not math.isfinite(limit) or not 0<k<=10 or not .05<=limit<=1:
+                raise ValueError('Kt debe estar en (0, 10] y el límite entre 0.05 y 1 A.')
+        except ValueError as e:messagebox.showerror('Parámetros',str(e));return
+        # Consigna redondeada hacia abajo a la precisión enviada por el protocolo.
+        self.values['torque'].set(f'{math.floor(k*limit*1e6)/1e6:.6f}')
+        self.status.set('Objetivo al límite configurado. Pulsa INICIAR o Aplicar en vivo; el peso máximo aún requiere medición.')
     def apply_target(self):
         try:v=self.settings()
         except ValueError as e:messagebox.showerror('Parámetros',str(e));return
@@ -128,8 +139,10 @@ class Panel:
             if self.ready:self.disconnect();self.status.set('Trama serial corrupta: paro y desconexión. Revisa alimentación/USB y vuelve a conectar.')
             return
         if line=='HELLO,TORQUE,1':
+            self.disconnect();self.status.set('Firmware anterior: carga torque_corriente.ino nuevo (versión 2, sin temporizador).');return
+        if line=='HELLO,TORQUE,2':
             self.commands.clear();self.waiting=None;self.ready=True;self.last_rx=now;self.send('STOP')
-            self.status.set('UNO identificado; espera cero calibrado. Kt inicial es preliminar.');return
+            self.status.set('UNO listo: inicio/paro manual, PWM hasta 255. Espera cero calibrado; Kt es preliminar.');return
         if not self.ready:return
         if line.startswith('>'):return # el CSV usa la trama DATA completa
         if line.startswith('DATA,'):

@@ -10,6 +10,11 @@ No se presentan señales sintéticas como evidencia experimental.
 
 Repositorio de entrega: [microrobotica-parcial-2 / 3er-parcial](https://github.com/saulotejedaxd/microrobotica-parcial-2/tree/main/3er-parcial).
 
+**Actualización: inicio/paro manual.** Cargar el firmware nuevo y abrir el panel
+nuevo juntos (protocolo TORQUE versión 2). La prueba no termina por tiempo:
+INICIAR arranca; PARAR/Escape/D7/D10 detienen. En POT, D7 alterna inicio/paro.
+El PI dispone de PWM hasta 255/255, con subida gradual y límite de corriente.
+
 ## 1. Hardware utilizado y alcance
 
 Se implementa para **Arduino Uno R3 + L298N + ACS712 ELC-20A**, confirmados por
@@ -38,7 +43,7 @@ no ejecuta HOME y los nueve perfiles de velocidad pertenecen a la entrega anteri
 | A0 | Cursor del potenciómetro; extremos 5 V y GND |
 | A4 / A5 | SDA / SCL del LCD I2C; LCD alimentado a 5 V |
 | D4 a GND | Alterna PC/POT y detiene |
-| D7 a GND | Para; en modo POT inicia una prueba de 10 s si está detenido |
+| D7 a GND | Para; en modo POT inicia si está detenido, sin temporizador |
 | D10 a GND | Paro adicional en este firmware |
 | D6 | Sensor óptico puede permanecer conectado; no se usa para torque |
 
@@ -189,7 +194,8 @@ de salida de 100 PWM/s. El tiempo de control se mide con `millis()`; periodo
 nominal 10 ms, con variación por tareas serie/LCD. Kp=70 PWM/A y
 Ki=180 PWM/(A·s) son valores iniciales de prueba, **no sintonía validada**.
 
-Límites iniciales: referencia 0.50 A, PWM 160/255, ensayo de 10 s (máximo 15 s).
+Límite de corriente inicial: 0.50 A, ajustable de 0.05 a 1 A. PWM disponible:
+255/255. La prueba continúa hasta paro manual o un fallo, sin temporizador.
 Fallo por corriente filtrada > límite +0.25 A o promedio instantáneo >1.5 A,
 ADC en rieles, control sin muestras, velocidad >60 RPM o pérdida del enlace PC.
 Estos límites son software y no sustituyen fusible ni límites térmicos reales.
@@ -197,8 +203,25 @@ La ficha del [L298](https://www.st.com/resource/en/datasheet/l298.pdf) no garant
 que un módulo y motor concretos soporten una corriente continua sin calentarse.
 
 **No se dispara “Sin pulsos” al sostener el eje**: una prueba de torque puede
-tener velocidad cero. En cambio, cada prueba está temporizada y limitada.
+tener velocidad cero. Se mantienen los límites de corriente y velocidad,
+los paros físicos y el watchdog PC.
 El control de corriente tampoco sostiene una posición angular por sí mismo.
+
+### Probar cargas mayores
+
+El botón **Usar torque del límite configurado** pone la consigna en Kt·Imax;
+solo cambia el campo. Después se pulsa INICIAR o Aplicar en vivo. Si se cambia
+Imax, detener e iniciar para enviar la configuración nueva. El botón no calcula
+ni certifica el peso máximo físico. El PI usa únicamente el PWM necesario y
+puede llegar a 255 cuando la corriente medida no alcanza la consigna.
+
+El tope ajustable de 1 A es un límite de software provisional, no la corriente
+nominal demostrada del motor ni permiso de sostenerla indefinidamente. Falta
+medir corriente admisible, calentamiento y torque de este montaje; el L298N,
+la fuente y el reductor también pueden limitarlo. Supervisar la temperatura
+en pruebas largas y detener ante calentamiento excesivo. No hay sensor térmico
+ni protección térmica implementada por el Arduino. El máximo peso real se
+determina con cargas progresivas, corriente contrastada y radio conocido.
 
 ## 6. Cargar y probar
 
@@ -209,7 +232,7 @@ El control de corriente tampoco sostiene una posición angular por sí mismo.
 3. Ejecutar **instalar_y_abrir.bat**; requiere Python 3 con Tcl/Tk y lanzador py.
    Instala pyserial y matplotlib en `.venv` (internet la primera vez).
 4. Conectar el puerto del Uno y esperar `calibrado 1`, `fallo 0`.
-5. Configurar Kt, torque, límite A, PI, ganancia, duración y sentido apropiado
+5. Configurar Kt, torque, límite A, PI, ganancia y sentido apropiado
    para el montaje. El valor inicial de torque es 0.060626 N·m, que con el Kt
    preliminar pide aproximadamente 0.05 A.
 6. Sujetar firmemente el motor y usar carga/polea o brazo con apoyo de seguridad;
@@ -245,7 +268,7 @@ firmware emite líneas como:
 ```
 
 El bloque anterior ilustra el formato, **no es evidencia de una prueba**.
-Para operar sin panel, D4 cambia a POT; D7 inicia una prueba de 10 s y el pot
+Para operar sin panel, D4 cambia a POT; D7 inicia sin temporizador y el pot
 varía la magnitud de torque de 0 a Kt·límiteA. D7/D10 paran. Bajar primero el
 pot al mínimo. Ver [protocolo](docs/PROTOCOLO.md) para comandos manuales.
 
@@ -255,6 +278,10 @@ y dos figuras en una subcarpeta con el nombre del CSV. También se puede usar:
 ```powershell
 python software/graficar.py evidencias/medicion_torque.csv --destino evidencias
 ```
+
+El panel conserva las últimas 36 000 muestras (aproximadamente una hora a
+10 Hz). Para registros más largos, exportar por tramos. La gráfica en vivo
+siempre muestra los últimos 20 segundos; ese rango no detiene el ensayo.
 
 La curva de torque es estimada por la corriente; por sí sola no comprueba
 un Kt correcto. Contrastarla con la carga mecánica conocida. El cálculo del

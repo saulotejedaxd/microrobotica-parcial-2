@@ -4,10 +4,10 @@
 #include <iostream>
 void cmd(const char*s){strcpy(line,s);command(fakeTime);}
 void advance(int ms){for(int i=0;i<ms;i++){fakeTime++;loop();}}
-void arm(){cmd("STOP");cmd("CLEAR");cmd("MODE,PC");cmd("SET,0.060626");cmd("RUN,10");assert(running);}
+void arm(){cmd("STOP");cmd("CLEAR");cmd("MODE,PC");cmd("SET,0.060626");cmd("RUN");assert(running);}
 int main(){
  std::fill(pins,pins+32,HIGH);setup();assert(!running && calibrating && pwm==0);
- cmd("SET,0.060626");cmd("RUN,10");assert(!running);
+ cmd("SET,0.060626");cmd("RUN");assert(!running);
  advance(1200);assert(calibrated && !calibrating && noiseADC==0 && offsetADC==512);
  cmd("SET,nan");assert(!running);cmd("SET,,1");assert(!running);
  cmd("CFG,0,.5,70,180,.5");assert(kt>1);cmd("CFG,1.212516,2,70,180,.5");assert(currentLimit==.5f);
@@ -15,7 +15,13 @@ int main(){
  arm();advance(1100);assert(!running && faultCode==5 && pwm==0); // watchdog
  arm();for(int i=0;i<25;i++){cmd("PING");advance(100);}assert(running && faultCode==0); // eje detenido permitido
  cmd("STOP");cmd("SET,.060626");assert(!running && pwm==0); // SET no arranca
- cmd("RUN,1");for(int i=0;i<12;i++){cmd("PING");advance(100);}assert(!running && pwm==0);
+ cmd("RUN,1");assert(!running); // formato temporizado antiguo rechazado
+ cmd("RUN");for(int i=0;i<400;i++){cmd("PING");advance(100);}assert(running); // supera 15 s
+ assert(MAX_PWM==255 && pwm>160); // toda la salida disponible con corriente por debajo del objetivo
+ cmd("STOP");assert(!running && pwm==0);
+ cmd("MODE,LOCAL");pot=100;cmd("RUN");advance(40000);assert(running); // local sin PING ni temporizador
+ pins[EXTRA_STOP]=LOW;advance(40);assert(!running && pwm==0);
+ pins[EXTRA_STOP]=HIGH;advance(40);pot=0;cmd("MODE,PC");
  arm();float saved=kt;cmd("CFG,2,.5,70,180,.5");assert(kt==saved);
  adcCurrent=550;cmd("PING");advance(100);assert(!running && faultCode==3 && pwm==0);
  adcCurrent=512;cmd("CLEAR");cmd("ZERO");advance(1200);assert(calibrated);
@@ -44,5 +50,5 @@ int main(){
    float u=pi.step(1,0,.01f,70,180,160,100);assert(u<=160 && fabs(u-previous)<=1.001);previous=u;
  }
  assert(pi.integral<=160);assert(pi.step(0,0,.01f,70,180,160,100)==0);
- std::cout<<"PASS: calibracion, parser, PI, saturacion, paro, watchdog, pruebas temporizadas, corriente, encoder, torque sin pulsos.\n";
+ std::cout<<"PASS: calibracion, parser, PI, saturacion, paro, watchdog, inicio/paro manual continuo, corriente, encoder, torque sin pulsos.\n";
 }

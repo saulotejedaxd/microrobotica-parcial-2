@@ -23,6 +23,7 @@ class ModelTest(unittest.TestCase):
         self.assertAlmostEqual(result['kt_Nm_por_A'],1.212516)
     def test_frame(self):
         m=Medicion.parse(DATA);self.assertEqual(m.pwm,30);self.assertEqual(m.calibrado,1)
+        self.assertEqual(Medicion.parse(DATA.replace(',30,1,',',255,1,')).pwm,255)
         self.assertIn(b'torque_estimado_Nm:0.05941',m.teleplot())
         for line in (DATA.replace('0.049','nan'),DATA+',0',DATA.replace(',30,1,',',999,1,')):
             with self.assertRaises(ValueError):Medicion.parse(line)
@@ -46,26 +47,35 @@ class PanelTest(unittest.TestCase):
         self.p=Panel.__new__(Panel);self.p.commands=deque();self.p.waiting=None;self.p.ready=True
         self.p.status=Mock();self.p.log=Mock();self.p.send=Mock(return_value=True)
     def test_command_sequence_ack(self):
-        p=self.p;p.sequence([('SET,.06','OK,SET'),('RUN,10','OK,RUN')])
+        p=self.p;p.sequence([('SET,.06','OK,SET'),('RUN','OK,RUN')])
         self.assertEqual(p.send.call_args.args,('SET,.06',))
-        p.receive('OK,SET',time.monotonic());self.assertEqual(p.send.call_args.args,('RUN,10',))
+        p.receive('OK,SET',time.monotonic());self.assertEqual(p.send.call_args.args,('RUN',))
     def test_stop_cancels_late_ack(self):
-        p=self.p;p.sequence([('SET,.06','OK,SET'),('RUN,10','OK,RUN')]);p.stop();p.send.reset_mock()
+        p=self.p;p.sequence([('SET,.06','OK,SET'),('RUN','OK,RUN')]);p.stop();p.send.reset_mock()
         p.receive('OK,SET',time.monotonic());p.send.assert_not_called()
     def test_error_cancels_run(self):
-        p=self.p;p.sequence([('SET,.06','OK,SET'),('RUN,10','OK,RUN')]);p.receive('ERR,PARAM',time.monotonic())
+        p=self.p;p.sequence([('SET,.06','OK,SET'),('RUN','OK,RUN')]);p.receive('ERR,PARAM',time.monotonic())
         self.assertEqual(p.send.call_args.args,('STOP',));self.assertFalse(p.commands)
     def test_damaged_data_disconnects(self):
         p=self.p;p.disconnect=Mock();p.receive('DATA,wrong',time.monotonic());p.disconnect.assert_called_once()
     def test_start_configures_before_run(self):
         p=self.p;p.last=Medicion.parse(DATA)
-        p.settings=Mock(return_value=dict(kt=1.212516,imax=.5,kp=70,ki=180,ramp=.5,gain=.048828125,dir=1,torque=.060626,duration=10))
+        p.settings=Mock(return_value=dict(kt=1.212516,imax=.5,kp=70,ki=180,ramp=.5,gain=.048828125,dir=1,torque=.060626))
         p.start()
         for ack in ('OK,STOP','OK,MODE','OK,CFG','OK,GAIN','OK,DIR','OK,SET'):
-            self.assertNotIn('RUN,10.00',[c.args[0] for c in p.send.call_args_list])
+            self.assertNotIn('RUN',[c.args[0] for c in p.send.call_args_list])
             p.receive(ack,time.monotonic())
         commands=[c.args[0] for c in p.send.call_args_list]
-        self.assertEqual(commands[-1],'RUN,10.00')
+        self.assertEqual(commands[-1],'RUN')
         self.assertEqual(commands[3],'GAIN,0.048828125')
+    def test_old_firmware_rejected(self):
+        p=self.p;p.disconnect=Mock();p.receive('HELLO,TORQUE,1',time.monotonic())
+        p.disconnect.assert_called_once();p.send.assert_not_called()
+    def test_use_limit_does_not_start_or_send(self):
+        p=self.p;p.values={k:Mock() for k in ('kt','imax','torque')}
+        p.values['kt'].get.return_value='1.212516';p.values['imax'].get.return_value='1'
+        p.use_current_limit();p.send.assert_not_called()
+        value=float(p.values['torque'].set.call_args.args[0])
+        self.assertLessEqual(value,1.212516);self.assertGreater(value,1.212514)
 
 if __name__=='__main__':unittest.main()

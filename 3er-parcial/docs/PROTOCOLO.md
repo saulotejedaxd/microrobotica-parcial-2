@@ -5,7 +5,7 @@ firmware de posición del segundo parcial usan otra identificación: no mezclarl
 
 | Comando | Acción |
 |---|---|
-| `HELLO?` | Responde `HELLO,TORQUE,1` |
+| `HELLO?` | Responde `HELLO,TORQUE,2` |
 | `STOP` | Corta PWM, invalida consigna para un nuevo arranque |
 | `ZERO` | Calibra offset con motor detenido; responde ZERO_STARTED y después ZERO o FAULT |
 | `CLEAR` | Detiene y borra fallo; no restaura una calibración inválida |
@@ -15,7 +15,7 @@ firmware de posición del segundo parcial usan otra identificación: no mezclarl
 | `DIR,1` / `DIR,-1` | Sentido de giro, detenido y RPM baja |
 | `SET,torque_Nm` | Magnitud objetivo ≥0; valida ≤Kt·Imax; no arranca |
 | `AMP,corriente_A` | Consigna directa de corriente para calibrar Kt; no arranca |
-| `RUN,segundos` | Arranque explícito; 1..15 s, SET/AMP fresco y sensor calibrado |
+| `RUN` | Arranque sin temporizador; SET/AMP fresco y sensor calibrado |
 | `PING` | Renovar watchdog PC cada 250 ms, máximo 1 s sin renovación |
 
 Por ejemplo, con una terminal que permita enviar PING periódicamente:
@@ -27,11 +27,15 @@ CFG,1.212516,0.5,70,180,0.5
 GAIN,0.048828125
 DIR,1
 SET,0.060626
-RUN,10
+RUN
 ```
 
 Sin PING periódico, la prueba PC se detiene al segundo. Para Teleplot serie
-directo se puede operar en POT con D4/D7; ese modo usa duración local de 10 s.
+directo se puede operar en POT con D4/D7; ese modo continúa hasta paro o fallo.
+El formato antiguo `RUN,segundos` se rechaza. Cargar firmware y panel nuevos
+juntos: el panel rechaza la identificación TORQUE versión 1 para evitar usar
+accidentalmente la versión temporizada. `RUN` durante una prueba activa se
+rechaza; para cambiar la consigna en vivo se usa `SET`.
 
 La trama CSV interna es:
 
